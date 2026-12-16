@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Car Log</title>
+<meta name="claude:search" content="Car log for tracking fuel fill-ups, fuel consumption in liters per 100 km and euros, odometer readings, maintenance history and time since last oil change, battery, tyres and other service. Shows totals and averages in a clean card layout.">
+<style>
+  :root {
+    --bg: #f5f6f8; --surface: #ffffff; --text: #1d2330; --muted: #6b7280;
+    --border: #e3e6ec; --accent: #2563eb; --accent-text: #ffffff;
+    --danger: #dc2626; --ok: #15803d; --warn: #b45309;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1218; --surface: #181d27; --text: #e7eaf0; --muted: #8b93a3;
+      --border: #2a3140; --accent: #5b8cff; --accent-text: #0b0f18;
+      --danger: #f87171; --ok: #4ade80; --warn: #fbbf24;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1218; --surface: #181d27; --text: #e7eaf0; --muted: #8b93a3;
+    --border: #2a3140; --accent: #5b8cff; --accent-text: #0b0f18;
+    --danger: #f87171; --ok: #4ade80; --warn: #fbbf24;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  section {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px; margin-bottom: 18px;
+  }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  .stat { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  .stat .label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: .04em; }
+  .stat .value { font-size: 1.35rem; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .stat .hint { color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
+  form { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+  input, select, textarea {
+    font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; width: 100%;
+  }
+  textarea { resize: vertical; min-height: 40px; }
+  .check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+  .check input { width: auto; }
+  button {
+    font: inherit; font-weight: 600; cursor: pointer; border: 0; border-radius: 9px;
+    padding: 10px 16px; background: var(--accent); color: var(--accent-text);
+  }
+  button.small { padding: 4px 9px; font-size: 0.8rem; font-weight: 500; background: transparent; color: var(--danger); border: 1px solid var(--border); }
+  button.small.armed { background: var(--danger); color: #fff; border-color: var(--danger); }
+  .full-row { grid-column: 1 / -1; }
+  .hint-line { color: var(--muted); font-size: 0.8rem; margin-top: 8px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: .03em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.wrap { white-space: normal; min-width: 140px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; border: 1px solid var(--border); }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+  .empty { color: var(--muted); padding: 14px 0; }
+  .toolbar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+  .toggle { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 6px 10px; font-size: 0.8rem; font-weight: 500; }
+  #status { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 9px; font-size: 0.85rem; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #status.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <div class="toolbar"><button class="toggle" id="themeBtn" type="button">Toggle theme</button></div>
+  <h1>Car Log</h1>
+  <p class="sub">Fuel, odometer and maintenance history. Data is saved in this browser.</p>
+
+  <section>
+    <h2>Overview</h2>
+    <div class="grid" id="stats"></div>
+    <p class="hint-line" id="statsNote"></p>
+  </section>
+
+  <section>
+    <h2>Last service</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Item</th><th>Last done</th><th class="num">Odometer</th><th class="num">Km since</th><th class="num">Cost</th></tr></thead>
+      <tbody id="lastService"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Add fuel fill-up</h2>
+    <form id="fuelForm">
+      <label>Date <input type="date" name="date" required></label>
+      <label>Odometer (km) <input type="number" name="km" min="0" step="1" required inputmode="numeric"></label>
+      <label>Liters <input type="number" name="liters" min="0" step="0.01" required inputmode="decimal"></label>
+      <label>Price per liter (€) <input type="number" name="price" min="0" step="0.001" inputmode="decimal"></label>
+      <label>Total (€) <input type="number" name="eur" min="0" step="0.01" required inputmode="decimal"></label>
+      <label class="check"><input type="checkbox" name="full" checked> Full tank</label>
+      <div class="full-row"><button type="submit">Add fill-up</button></div>
+    </form>
+    <p class="hint-line">Enter liters and price per liter to fill in the total automatically. Consumption is calculated between full-tank fill-ups.</p>
+  </section>
+
+  <section>
+    <h2>Add maintenance</h2>
+    <form id="maintForm">
+      <label>Date <input type="date" name="date" required></label>
+      <label>Odometer (km) <input type="number" name="km" min="0" step="1" inputmode="numeric"></label>
+      <label>Item
+        <select name="type">
+          <option>Oil change</option>
+          <option>Oil filter</option>
+          <option>Air filter</option>
+          <option>Battery</option>
+          <option>Tyres</option>
+          <option>Brakes</option>
+          <option>Timing belt</option>
+          <option>Inspection</option>
+          <option>Other</option>
+        </select>
+      </label>
+      <label>Cost (€) <input type="number" name="cost" min="0" step="0.01" inputmode="decimal"></label>
+      <label class="full-row">Notes <textarea name="notes" rows="1" placeholder="Brand, shop, details"></textarea></label>
+      <div class="full-row"><button type="submit">Add maintenance</button></div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Fuel history</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Date</th><th class="num">Km</th><th class="num">Liters</th><th class="num">€/L</th><th class="num">Total €</th><th class="num">L/100 km</th><th>Tank</th><th></th></tr></thead>
+      <tbody id="fuelRows"></tbody>
+    </table></div>
+    <p class="empty" id="fuelEmpty" hidden>No fill-ups yet.</p>
+  </section>
+
+  <section>
+    <h2>Maintenance history</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Date</th><th>Item</th><th class="num">Km</th><th class="num">Cost</th><th class="wrap">Notes</th><th></th></tr></thead>
+      <tbody id="maintRows"></tbody>
+    </table></div>
+    <p class="empty" id="maintEmpty" hidden>No maintenance logged yet.</p>
+  </section>
+</main>
+<div id="status"></div>
+
+<script>
+(() => {
+  const KEY = 'car-log-v1';
+  const SERVICE_ITEMS = ['Oil change', 'Oil filter', 'Air filter', 'Battery', 'Tyres', 'Brakes', 'Timing belt', 'Inspection'];
+
+  let data = load();
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return { fuel: parsed.fuel || [], maint: parsed.maint || [] };
+      }
+    } catch (e) {}
+    return { fuel: [], maint: [] };
+  }
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(data)); return true; }
+    catch (e) { toast('Could not save in this browser'); return false; }
+  }
+
+  const $ = (s) => document.querySelector(s);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const n2 = (x) => Number(x).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const n0 = (x) => Number(x).toLocaleString('en-GB', { maximumFractionDigits: 0 });
+  const eur = (x) => '€ ' + n2(x);
+  const today = () => new Date().toISOString().slice(0, 10);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  function toast(msg) {
+    const el = $('#status');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => el.classList.remove('show'), 1800);
+  }
+
+  // Fuel consumption: each segment runs from one full tank to the next.
+  // Liters from partial fill-ups in between are added to that segment.
+  function consumption() {
+    const fuel = [...data.fuel].sort((a, b) => a.km - b.km || a.date.localeCompare(b.date));
+    const perFill = {};
+    let segments = 0, totalL = 0, totalD = 0;
+    let lastFullKm = null, acc = 0;
+    for (const f of fuel) {
+      if (lastFullKm === null) {
+        if (f.full) { lastFullKm = f.km; acc = 0; }
+        continue;
+      }
+      acc += f.liters;
+      if (f.full) {
+        const dist = f.km - lastFullKm;
+        if (dist > 0) {
+          perFill[f.id] = { dist, l100: acc / dist * 100 };
+          segments++; totalL += acc; totalD += dist;
+        }
+        lastFullKm = f.km; acc = 0;
+      }
+    }
+    return {
+      perFill, segments, totalL, totalD,
+      avg: totalD > 0 ? totalL / totalD * 100 : null
+    };
+  }
+
+  function lastServiceRows() {
+    return SERVICE_ITEMS.map(item => {
+      const entries = data.maint.filter(m => m.type === item)
+        .sort((a, b) => b.date.localeCompare(a.date) || (b.km || 0) - (a.km || 0));
+      return { item, last: entries[0] || null };
+    });
+  }
+
+  function currentOdometer() {
+    const kms = [...data.fuel.map(f => f.km), ...data.maint.map(m => m.km || 0)];
+    return kms.length ? Math.max(...kms) : null;
+  }
+
+  function renderStats() {
+    const c = consumption();
+    const fuelKm = data.fuel.map(f => f.km);
+    const odo = currentOdometer();
+    const firstKm = fuelKm.length ? Math.min(...fuelKm) : null;
+    const tracked = odo !== null && firstKm !== null ? odo - firstKm : 0;
+    const totalL = data.fuel.reduce((s, f) => s + f.liters, 0);
+    const totalFuel = data.fuel.reduce((s, f) => s + f.eur, 0);
+    const totalMaint = data.maint.reduce((s, m) => s + (m.cost || 0), 0);
+    const avgPrice = totalL > 0 ? totalFuel / totalL : null;
+    const costPerKm = tracked > 0 ? (totalFuel + totalMaint) / tracked : null;
+    const lastFill = [...data.fuel].sort((a, b) => b.date.localeCompare(a.date) || b.km - a.km)[0];
+
+    const cards = [
+      ['Current odometer', odo !== null ? n0(odo) + ' km' : '—', firstKm !== null ? 'Logged ' + n0(tracked) + ' km' : 'No data yet'],
+      ['Avg consumption', c.avg !== null ? n2(c.avg) + ' L/100 km' : '—', c.segments ? 'From ' + c.segments + ' full-tank segment' + (c.segments > 1 ? 's' : '') : 'Needs 2 full fill-ups'],
+      ['Fuel total', totalL ? n2(totalL) + ' L' : '—', totalFuel ? eur(totalFuel) + ' spent' : ''],
+      ['Avg price per liter', avgPrice !== null ? '€ ' + avgPrice.toFixed(3) : '—', 'Weighted by liters'],
+      ['Maintenance total', eur(totalMaint), data.maint.length + ' entr' + (data.maint.length === 1 ? 'y' : 'ies')],
+      ['Total cost per km', costPerKm !== null ? '€ ' + costPerKm.toFixed(3) : '—', 'Fuel + maintenance'],
+      ['Last fill-up', lastFill ? esc(lastFill.date) : '—', lastFill ? n0(lastFill.km) + ' km · ' + n2(lastFill.liters) + ' L' : ''],
+      ['Fill-ups logged', String(data.fuel.length), ''],
+    ];
+    $('#stats').innerHTML = cards.map(([l, v, h]) =>
+      `<div class="stat"><div class="label">${l}</div><div class="value">${v}</div><div class="hint">${h}</div></div>`
+    ).join('');
+    $('#statsNote').textContent = 'Consumption assumes each full-tank fill-up is a full refill. Partial fill-ups are counted in the next full segment.';
+  }
+
+  function renderLastService() {
+    const odo = currentOdometer();
+    $('#lastService').innerHTML = lastServiceRows().map(({ item, last }) => {
+      if (!last) return `<tr><td>${item}</td><td class="muted" colspan="4">Never logged</td></tr>`;
+      const since = (odo !== null && last.km != null) ? odo - last.km : null;
+      const sinceTxt = since === null ? '—' : n0(since) + ' km';
+      const cls = since === null ? '' : since > 15000 ? 'warn' : 'ok';
+      return `<tr>
+        <td>${esc(item)}</td>
+        <td>${esc(last.date)}</td>
+        <td class="num">${last.km != null ? n0(last.km) + ' km' : '—'}</td>
+        <td class="num ${cls}">${sinceTxt}</td>
+        <td class="num">${last.cost ? eur(last.cost) : '—'}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function renderFuel() {
+    const c = consumption();
+    const rows = [...data.fuel].sort((a, b) => b.km - a.km || b.date.localeCompare(a.date));
+    $('#fuelEmpty').hidden = rows.length > 0;
+    $('#fuelRows').innerHTML = rows.map(f => {
+      const seg = c.perFill[f.id];
+      const perL = f.liters > 0 ? f.eur / f.liters : 0;
+      return `<tr>
+        <td>${esc(f.date)}</td>
+        <td class="num">${n0(f.km)}</td>
+        <td class="num">${n2(f.liters)}</td>
+        <td class="num">${perL.toFixed(3)}</td>
+        <td class="num">${n2(f.eur)}</td>
+        <td class="num">${seg ? n2(seg.l100) : '<span class="muted">—</span>'}</td>
+        <td><span class="pill">${f.full ? 'Full' : 'Partial'}</span></td>
+        <td><button class="small" data-del="fuel" data-id="${f.id}" type="button">Delete</button></td>
+      </tr>`;
+    }).join('');
+  }
+
+  function renderMaint() {
+    const rows = [...data.maint].sort((a, b) => b.date.localeCompare(a.date));
+    $('#maintEmpty').hidden = rows.length > 0;
+    $('#maintRows').innerHTML = rows.map(m => `<tr>
+        <td>${esc(m.date)}</td>
+        <td>${esc(m.type)}</td>
+        <td class="num">${m.km != null ? n0(m.km) : '—'}</td>
+        <td class="num">${m.cost ? eur(m.cost) : '—'}</td>
+        <td class="wrap">${esc(m.notes)}</td>
+        <td><button class="small" data-del="maint" data-id="${m.id}" type="button">Delete</button></td>
+      </tr>`).join('');
+  }
+
+  function renderAll() {
+    renderStats(); renderLastService(); renderFuel(); renderMaint();
+  }
+
+  // Two-click delete: first click arms the button, second confirms.
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-del]');
+    if (!btn) return;
+    if (!btn.classList.contains('armed')) {
+      document.querySelectorAll('button.armed').forEach(b => { b.classList.remove('armed'); b.textContent = 'Delete'; });
+      btn.classList.add('armed');
+      btn.textContent = 'Confirm?';
+      return;
+    }
+    const list = btn.dataset.del === 'fuel' ? 'fuel' : 'maint';
+    data[list] = data[list].filter(x => x.id !== btn.dataset.id);
+    save(); renderAll(); toast('Deleted');
+  });
+
+  // Auto-fill total from liters × price per liter
+  const fuelForm = $('#fuelForm');
+  const liters = fuelForm.elements.liters, price = fuelForm.elements.price, total = fuelForm.elements.eur;
+  let totalTouched = false;
+  total.addEventListener('input', () => { totalTouched = true; });
+  const autoTotal = () => {
+    if (totalTouched && total.value) return;
+    const l = parseFloat(liters.value), p = parseFloat(price.value);
+    if (l > 0 && p > 0) total.value = (l * p).toFixed(2);
+  };
+  liters.addEventListener('input', autoTotal);
+  price.addEventListener('input', autoTotal);
+
+  fuelForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(fuelForm);
+    const rec = {
+      id: uid(),
+      date: fd.get('date'),
+      km: parseInt(fd.get('km'), 10),
+      liters: parseFloat(fd.get('liters')),
+      eur: parseFloat(fd.get('eur')),
+      full: fd.get('full') === 'on',
+    };
+    if (!(rec.km >= 0) || !(rec.liters > 0) || !(rec.eur >= 0)) { toast('Check the values'); return; }
+    data.fuel.push(rec);
+    save(); renderAll();
+    fuelForm.reset();
+    fuelForm.elements.date.value = today();
+    fuelForm.elements.full.checked = true;
+    totalTouched = false;
+    toast('Fill-up added');
+  });
+
+  const maintForm = $('#maintForm');
+  maintForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(maintForm);
+    const kmRaw = fd.get('km');
+    const costRaw = fd.get('cost');
+    const rec = {
+      id: uid(),
+      date: fd.get('date'),
+      type: fd.get('type'),
+      km: kmRaw ? parseInt(kmRaw, 10) : null,
+      cost: costRaw ? parseFloat(costRaw) : 0,
+      notes: (fd.get('notes') || '').trim(),
+    };
+    data.maint.push(rec);
+    save(); renderAll();
+    maintForm.reset();
+    maintForm.elements.date.value = today();
+    toast('Maintenance added');
+  });
+
+  // Theme toggle
+  $('#themeBtn').addEventListener('click', () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme === 'dark' || (!root.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+    root.dataset.theme = dark ? 'light' : 'dark';
+  });
+
+  fuelForm.elements.date.value = today();
+  maintForm.elements.date.value = today();
+  renderAll();
+})();
+</script>
+</body>
+</html>
